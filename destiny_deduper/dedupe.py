@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from rapidfuzz.distance import JaroWinkler as _JaroWinkler
 from rapidfuzz.distance import Levenshtein as _Levenshtein
 
-from destiny_deduper.config import get_settings
+from destiny_deduper import scorer_v2
+from destiny_deduper.config import ScorerV2Options, get_settings
 from destiny_deduper.data_models import Paper
 from destiny_deduper.early_stop import (
     EARLY_STOP_RULES,
@@ -71,6 +72,13 @@ class ScorePairConfig(BaseModel):
     weights: dict[str, float] = Field(default_factory=lambda: WEIGHTS.copy())
     intercept: float = INTERCEPT
     fields: list[str] | None = None
+    scorer: Literal["legacy", "fs_v1"] | None = Field(
+        default=None,
+        description=(
+            "Pair scorer to use; None uses the `scorer` setting. The other fields of this config apply to the "
+            "legacy scorer only."
+        ),
+    )
 
 
 class Deduper:
@@ -166,6 +174,8 @@ class Deduper:
     ) -> PairScoreResult:
         """Score a pair and return a structured result."""
         config = config or ScorePairConfig()
+        if (config.scorer or settings.scorer) == "fs_v1":
+            return scorer_v2.score_pair(record_a, record_b, options=settings.scorer_v2)
         kwargs = self._prepare_score_pair_kwargs(config, kwargs)
 
         early_stop_result = self._build_early_stop_result(record_a, record_b)
@@ -201,6 +211,24 @@ class Deduper:
             field_results=field_results,
             early_stop_reason=None,
             label=label,
+        )
+
+    def decide(
+        self, options: ScorerV2Options | None = None
+    ) -> scorer_v2.ArrivalDecision:
+        """
+        Decide for the reference record against all its candidates, with the v2 scorer.
+
+        The outcome is `duplicate` (exactly one candidate clears the merge threshold and no other candidate is
+        close), `review` (some candidate is close, or several are) or `distinct`. See `scorer_v2.decide`.
+        """
+        candidates = (
+            [self.candidates]
+            if isinstance(self.candidates, Paper)
+            else list(self.candidates)
+        )
+        return scorer_v2.decide(
+            self.reference, candidates, options=options or settings.scorer_v2
         )
 
     def _prepare_score_pair_kwargs(

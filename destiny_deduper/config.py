@@ -2,9 +2,10 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -159,6 +160,28 @@ class CsvImportSettings(BaseModel):
     column_aliases: CsvColumnAliases = Field(default_factory=CsvColumnAliases)
 
 
+class ScorerV2Options(BaseModel):
+    """
+    Policy switches of the v2 scorer. Each one records a decision about what counts as a duplicate.
+
+    preprint_version_is_duplicate (D1): when False, a preprint and its published version are different works: two
+    records with different DOIs never match, nor do a record typed `preprint` and one of another type. When True,
+    only different DOIs under the same registrant prefix are a conflict.
+
+    repository_copy_is_duplicate (D2): when True, a repository record without a DOI of its own can match the
+    published record it copies. When False, a repository record without a DOI never matches a record from another
+    kind of venue.
+
+    parameters: file name of the packaged parameters (`destiny_deduper/scorer_v2/parameters/`).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    preprint_version_is_duplicate: bool = False
+    repository_copy_is_duplicate: bool = True
+    parameters: str = "fs_v1.yaml"
+
+
 class Settings(BaseSettings):
     """Top-level application settings loaded from YAML."""
 
@@ -172,6 +195,10 @@ class Settings(BaseSettings):
     languages: list[str]
 
     csv_import: CsvImportSettings = Field(default_factory=CsvImportSettings)
+
+    # Which pair scorer `Deduper.score_pair` uses: the 0.2.x logistic model ("legacy") or the v2 scorer ("fs_v1").
+    scorer: Literal["legacy", "fs_v1"] = "legacy"
+    scorer_v2: ScorerV2Options = Field(default_factory=ScorerV2Options)
 
     model_config = SettingsConfigDict(
         yaml_file=USER_CONFIG_FILE_PATH

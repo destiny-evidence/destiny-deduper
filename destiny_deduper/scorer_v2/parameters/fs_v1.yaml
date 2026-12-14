@@ -1,0 +1,154 @@
+# Parameters of the v2 scorer, written by reproduction/fit_scorer_v2.py. Do not edit by hand, except
+# `thresholds`, which are chosen with reproduction/benchmark.py and kept across refits.
+name: fs-v1
+prior_log2_odds: -5.466287
+identifier_shared_weight: 20.0
+thresholds:
+  merge: 0.75
+  review: 0.5
+fields:
+  title:
+    exact_long:
+      m: 0.88609
+      u: 0.043863
+      weight: 4.225
+    exact_short:
+      m: 0.061889
+      u: 0.020854
+      weight: 1.4869
+    near:
+      m: 0.039158
+      u: 0.003863
+      weight: 2.5704
+    partial:
+      m: 0.002399
+      u: 0.013644
+      weight: -2.5077
+    one_word_differs:
+      m: 0.001108
+      u: 0.042494
+      weight: -5.2614
+    numbers_differ:
+      m: 0.000167
+      u: 0.642011
+      weight: -10.0
+    different:
+      m: 0.00919
+      u: 0.233271
+      weight: -4.6659
+  authors:
+    half_or_more:
+      m: 0.989823
+      u: 0.768223
+      weight: 0.3651
+    some:
+      m: 0.004571
+      u: 0.003895
+      weight: 0.1772
+    none:
+      m: 0.005606
+      u: 0.227882
+      weight: -5.3452
+  date:
+    same_day:
+      m: 0.810565
+      u: 0.4243
+      weight: 0.9307
+    within_month:
+      m: 0.056275
+      u: 0.404226
+      weight: -2.8446
+    different_dates:
+      m: 0.13316
+      u: 0.171474
+      weight: -0.3648
+    year_equal:
+      m: 0.800157
+      u: 0.748444
+      weight: 0.0962
+    year_close:
+      m: 0.152153
+      u: 0.092389
+      weight: 0.7108
+    year_far:
+      m: 0.04769
+      u: 0.159167
+      weight: -1.7388
+  venue:
+    same_venue:
+      m: 0.003459
+      u: 0.001191
+      weight: 0.7527
+    same_repository:
+      m: 0.227619
+      u: 0.811009
+      weight: -1.8331
+    repository_vs_other:
+      m: 0.44612
+      u: 0.100518
+      weight: 2.124
+    different_repositories:
+      m: 0.320191
+      u: 0.084275
+      weight: 1.898
+    different_venues:
+      m: 0.002612
+      u: 0.003006
+      weight: -0.2031
+    same_name_type_unknown:
+      m: 0.025198
+      u: 0.812742
+      weight: -5.0114
+    different_type_unknown:
+      m: 0.974802
+      u: 0.187258
+      weight: 2.3645
+  volume:
+    equal:
+      m: 0.920132
+      u: 0.21545
+      weight: 0.5235
+    differ:
+      m: 0.079868
+      u: 0.78455
+      weight: -3.2962
+  issue:
+    equal:
+      m: 0.89356
+      u: 0.276379
+      weight: 0.6208
+    differ:
+      m: 0.10644
+      u: 0.723621
+      weight: -2.7652
+  pages:
+    equal:
+      m: 0.794542
+      u: 0.023493
+      weight: 0.2729
+    same_first_page:
+      m: 0.102841
+      u: 0.017591
+      weight: 0.098
+    differ:
+      m: 0.102618
+      u: 0.958916
+      weight: -3.2241
+  landing_page:
+    shared:
+      m: 0.99864
+      u: 0.001842
+      weight: 4.9658
+    same_host_different_item:
+      m: 0.00136
+      u: 0.998158
+      weight: -9.519
+provenance:
+  fitted_at: '2026-12-14'
+  script: reproduction/fit_scorer_v2.py
+  eval_set_sha256: c4cf01f065448982ec5928aefb8e92553cbca1b9c491f1bfb186bc078a3f3dff
+  trial_records_sha256: 0f352ac2fc19a186bad2feeffed93724327ef853304daf19d5cc4c2611f230ac
+  trial_pairs_sha256: 79d2e2b247691dce6b84fee2e810f78157dc39cea5feff0d8ae8e2e0a35053af
+  eval_positives: 62735
+  trial_pairs: 44247
+  em_iterations: 13
