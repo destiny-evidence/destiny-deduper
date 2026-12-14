@@ -156,20 +156,19 @@ The thresholds are calibrated on the adjudicated set, so that merge precision is
 
 Proposed as one PR per step; delivered as a single PR (see "Implementation and results").
 
+- **Step 0: Evaluation harness and labels.** This is unchanged from the November plan, with one addition: an adjudicated trial sample of about 600 pairs. It is stratified by venue-type pair, by created-date band (0 / 1–365 / >365 days), by landing-page relation and by conflict bucket, and it includes non-proposed candidates from multi-match arrivals. Two raters label each pair, with written rules. The harness also cleans the eval set, with every change recorded:
+  - move the preprint-version pairs into their own stratum;
+  - flag the IRDB/CJK negatives that look mislabelled;
+  - split the set into a fitting part and a held-out part by `component_id`, so that pairs from the same work never land on both sides.
 
-0. **Evaluation harness and labels.** This is unchanged from the November plan, with one addition: an adjudicated trial sample of about 600 pairs. It is stratified by venue-type pair, by created-date band (0 / 1–365 / >365 days), by landing-page relation and by conflict bucket, and it includes non-proposed candidates from multi-match arrivals. Two raters label each pair, with written rules. The harness also cleans the eval set, with every change recorded:
+  The harness reports 0.2.7's baseline on every set.
 
-- move the preprint-version pairs into their own stratum;
-- flag the IRDB/CJK negatives that look mislabelled;
-- split the set into a fitting part and a held-out part by `component_id`, so that pairs from the same work never land on both sides.
-
-The harness reports 0.2.7's baseline on every set.
-1. **Normalisers and `Paper` inputs (layer A).** This PR is additive and changes no scores. It also fixes the ISSN validator.
-2. **Identifier rules (layer B).** These run alongside 0.2.7 first, and we measure them separately.
-3. **Comparison levels plus the offline estimation notebook/script (layer C).** Parameters are stored as versioned YAML in the package config, with the training-data hash.
-4. **Runtime FS scorer behind `scorer: fs-v1`**, with explanations in `PairScoreResult`. 0.2.7 stays the default.
-5. **Arrival-level decision API (layer D)**, plus a destiny-repository change to call it and to send the new fields.
-6. **Calibrate, compare against 0.2.7 and the logistic-regression cross-check, and switch the default.** This happens only if the step 0 report shows at least 99% precision on adjudicated pairs, and no regression on the ASySD and openalex-scorer-eval sets.
+- **Step 1: Normalisers and `Paper` inputs (layer A).** This PR is additive and changes no scores. It also fixes the ISSN validator.
+- **Step 2: Identifier rules (layer B).** These run alongside 0.2.7 first, and we measure them separately.
+- **Step 3: Comparison levels plus the offline estimation notebook/script (layer C).** Parameters are stored as versioned YAML in the package config, with the training-data hash.
+- **Step 4: Runtime FS scorer behind `scorer: fs_v1`**, with explanations in `PairScoreResult`. 0.2.7 stays the default.
+- **Step 5: Arrival-level decision API (layer D)**, plus a destiny-repository change to call it and to send the new fields.
+- **Step 6: Calibrate, compare against 0.2.7 and the logistic-regression cross-check, and switch the default.** This happens only if the step 0 report shows at least 99% precision on adjudicated pairs, and no regression on the ASySD and openalex-scorer-eval sets.
 
 ## Implementation and results (2026-12-14)
 
