@@ -116,6 +116,50 @@ print(result.probability)
 print(result.label)
 ```
 
+### The v2 scorer (opt-in)
+
+There is a second pair scorer, `fs_v1`, built for OpenAlex-style records after the false merges in #62. It is opt-in: `score_pair` uses the legacy scorer unless you ask for v2.
+
+`fs_v1` works in three steps:
+
+- **Identifier rules come first.** Records with conflicting DOIs, PubMed IDs (PMIDs) or PubMed Central IDs (PMCIDs) are different works. So are a preprint and a published article, when both work types are known.
+- **A Fellegi–Sunter model scores the rest.** Each field gets one level, such as "title numbers differ" or "different item on the same repository site". Each level has a fitted weight; agreement counts for, disagreement against, and a missing field not at all.
+- **`decide()` handles each arriving record against all of its candidates.** It returns `duplicate`, `review` or `distinct`. If several candidates come close, the record goes to `review` rather than being merged.
+
+v2 also uses optional `Paper` fields: `venue_type`, `publication_date`, `landing_pages` and `work_type`. Pass them whenever you have them.
+
+```python
+from datetime import date
+
+from destiny_deduper.data_models import Paper
+from destiny_deduper.dedupe import Deduper, ScorePairConfig
+
+incoming = Paper(
+    title="Carta del secretario personal del rey",
+    year=2017,
+    publication_date=date(2017, 8, 11),
+    journal="Repositorio del Tecnológico de Monterrey",
+    venue_type="repository",
+    landing_pages=["http://hdl.handle.net/11285/623052"],
+)
+candidates = [...]  # Papers retrieved as possible duplicates
+
+deduper = Deduper(reference=incoming, candidates=candidates)
+decision = deduper.decide()  # outcome: duplicate | review | distinct
+print(decision.outcome, decision.duplicate_of)
+
+# or score a single pair with v2
+result = deduper.score_pair(incoming, candidates[0], config=ScorePairConfig(scorer="fs_v1"))
+print(result.probability, {k: (v.level, v.score) for k, v in result.field_results.items()})
+```
+
+To make v2 the default, set `scorer: fs_v1` in your config. Two decisions about what counts as a duplicate are switches under `scorer_v2:`. Both are documented in `docs/plans/scorer-v2-model.md`:
+
+- `preprint_version_is_duplicate` (D1) defaults to false: a preprint and its published version are distinct.
+- `repository_copy_is_duplicate` (D2) defaults to true: a repository copy without its own DOI matches the published work.
+
+The parameters ship in `destiny_deduper/scorer_v2/parameters/fs_v1.yaml`. `reproduction/` has the scripts that fitted and benchmarked them.
+
 ## How we got here
 
 Please see all the code in `destiny_deduper/algorithm/`, as well as `notebooks` for more info on the underlying research and study that went into developing the algorithm, thresholds and weights underlying `destiny-deduper`. You can also read `deduplication_workflows.md` for more info.
