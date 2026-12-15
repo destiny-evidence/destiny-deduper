@@ -22,7 +22,7 @@ from collections import Counter, defaultdict
 from datetime import date
 from typing import TYPE_CHECKING
 
-from _common import OUT, THRESHOLD, TRIAL, require
+from _common import EVAL_FLAT, OUT, TRIAL, VENUE_TYPES, legacy_threshold, require
 from _pairs import TrialPair, load_eval, load_trial
 
 from destiny_deduper.dedupe import Deduper
@@ -35,6 +35,8 @@ from destiny_deduper.scorer_v2.model import (
     load_parameters,
     score_pair,
 )
+
+THRESHOLD = legacy_threshold()
 
 if TYPE_CHECKING:
     from destiny_deduper.data_models import Paper
@@ -91,6 +93,7 @@ def eval_report(merges: list[float], parameters: ScorerV2Parameters) -> list[str
 
 
 def _days_band(a: date | None, b: date | None) -> str:
+    """Return the band of days between two OpenAlex creation dates."""
     if a is None or b is None:
         return "unknown"
     days = abs((a - b).days)
@@ -178,6 +181,7 @@ def trial_report(merges: list[float], parameters: ScorerV2Parameters) -> list[st
 
 
 def _describe(trial_pair: TrialPair, extras: dict[str, dict[str, str]]) -> str:
+    """Describe a proposed merge by its landing-page relation and days between creation dates."""
     incoming_id, candidate_id = trial_pair.pair.pair_id.split(":")
     created = [extras[i]["openalex_created_date"] for i in (incoming_id, candidate_id)]
     days = _days_band(*(date.fromisoformat(c) if c else None for c in created))
@@ -186,7 +190,7 @@ def _describe(trial_pair: TrialPair, extras: dict[str, dict[str, str]]) -> str:
 
 def main() -> None:
     """Write out/benchmark.md and print it."""
-    require(TRIAL / "records.csv")
+    require(TRIAL / "records.csv", TRIAL / "scored-pairs.csv", EVAL_FLAT, VENUE_TYPES)
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--thresholds", default=None, help="comma-separated v2 merge thresholds"

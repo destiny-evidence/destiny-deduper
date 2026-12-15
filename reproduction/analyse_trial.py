@@ -1,6 +1,8 @@
+# Inline script metadata (PEP 723): `uv run <script>` reads this block and runs the script in its own
+# environment with these dependencies, independent of this repository's code.
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["pandas>=2.2"]
+# dependencies = ["loguru>=0.7", "pandas>=2.2"]
 # ///
 """
 Reproduce the trial figures in docs/plans/scorer-v2-model.md and docs/plans/issue-62-false-merges.md.
@@ -16,7 +18,10 @@ from __future__ import annotations
 import re
 
 import pandas as pd
-from _common import OUT, THRESHOLD, TRIAL, fold, require
+from _common import OUT, TRIAL, fold, legacy_threshold, require
+from loguru import logger
+
+THRESHOLD = legacy_threshold()
 
 pd.set_option("display.width", 200)
 
@@ -215,7 +220,7 @@ def main() -> None:
 
     OUT.mkdir(exist_ok=True)
     pm.to_csv(OUT / "proposed-merges-annotated.csv.gz", index=False)
-    print(f"\nwrote {OUT / 'proposed-merges-annotated.csv.gz'}")
+    logger.info(f"wrote {OUT / 'proposed-merges-annotated.csv.gz'}")
 
 
 if __name__ == "__main__":

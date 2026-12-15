@@ -50,6 +50,7 @@ class Pair:
 
 
 def _authorships(names: list[str]) -> list[Authorship] | None:
+    """Turn author names into Authorships in citation order, or None if there are none."""
     names = [n for n in names if n and n.strip()]
     if not names:
         return None
@@ -68,6 +69,7 @@ def _authorships(names: list[str]) -> list[Authorship] | None:
 
 
 def _pmid(value: str) -> PubMedIdentifier | None:
+    """Parse a PubMed id, which may be given as a URL, or return None."""
     if not value:
         return None
     digits = value.rstrip("/").rsplit("/", 1)[-1]
@@ -75,6 +77,7 @@ def _pmid(value: str) -> PubMedIdentifier | None:
 
 
 def _date(value: str) -> date | None:
+    """Parse an ISO date, or return None if it is empty or malformed."""
     try:
         return date.fromisoformat(value[:10]) if value else None
     except ValueError:
@@ -82,6 +85,7 @@ def _date(value: str) -> date | None:
 
 
 def _paper(**fields: object) -> Paper | None:
+    """Build a Paper from the non-empty fields, or return None if there are none."""
     present = {k: v for k, v in fields.items() if v not in (None, "", [])}
     return Paper(**present) if present else None
 
@@ -90,6 +94,7 @@ def eval_paper(row: dict[str, str], side: str, venue_type: str) -> Paper | None:
     """One side of an eval-set pair."""
 
     def get(field: str) -> str:
+        """Return one field of this side of the row."""
         return row[f"{side}_{field}"]
 
     return _paper(

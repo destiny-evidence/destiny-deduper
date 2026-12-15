@@ -1,6 +1,8 @@
+# Inline script metadata (PEP 723): `uv run <script>` reads this block and runs the script in its own
+# environment with these dependencies, independent of this repository's code.
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["pandas>=2.2", "rapidfuzz>=3.14"]
+# dependencies = ["loguru>=0.7", "pandas>=2.2", "rapidfuzz>=3.14"]
 # ///
 """
 Reproduce the openalex-scorer-eval v0.1 figures in docs/plans/scorer-v2-model.md.
@@ -16,8 +18,10 @@ import json
 import re
 
 import pandas as pd
-from _common import EVAL_FLAT, EVAL_SCORES, THRESHOLD, fold, fold_title, require
+from _common import EVAL_FLAT, EVAL_SCORES, fold, fold_title, legacy_threshold, require
 from rapidfuzz.distance import JaroWinkler
+
+THRESHOLD = legacy_threshold()
 
 pd.set_option("display.width", 200)
 
@@ -51,6 +55,7 @@ def surname_overlap(a: str, b: str) -> float | None:
         return None
 
     def found(key: tuple[str, set[str]], others: list[tuple[str, set[str]]]) -> bool:
+        """Whether an author's surname appears among the other list's name tokens."""
         return any(key[0] and key[0] in o[1] for o in others) or any(
             o[0] and o[0] in key[1] for o in others
         )

@@ -11,6 +11,11 @@ There are two kinds of script:
 
 The data is **not committed**, because this repository is public and two of the files were shared privately. Put the files in `reproduction/data/`, which git ignores, and check them against the SHA-256 sums below.
 
+To keep the data or outputs elsewhere, set environment variables. If a file is missing, the scripts say which one, where they looked, and how to unpack it.
+
+- `DESTINY_REPRODUCTION_DATA`: where the data is (default `reproduction/data`);
+- `DESTINY_REPRODUCTION_OUT`: where outputs go (default `reproduction/out`).
+
 | File | Source | SHA-256 |
 | --- | --- | --- |
 | `destiny-repository-deduper-trial.zip` | destiny-repository team, shared privately in the destiny deduplication Teams channel (#62) | `c8e1da662866bb23db10e1485857ec48ff922a4d2d49a6066dd5511a2de67c57` |
@@ -30,7 +35,11 @@ curl -sL https://github.com/user-attachments/files/32715531/openalex-scorer-eval
 
 ## Scripts
 
-Run them from the repository root. Outputs go to `reproduction/out/`, which git ignores. The baseline scripts bring their own dependencies through `uv`.
+Run them from the repository root. Outputs go to `reproduction/out/`, which git ignores.
+
+The baseline scripts start with a `# /// script` block (inline script metadata, [PEP 723](https://peps.python.org/pep-0723/)). `uv run` reads it and runs the script in its own environment, with those dependencies.
+
+Status messages go to the log (loguru, as in the package). Report tables go to standard output, so they can be redirected to a file.
 
 | Script | What it reproduces | Runtime |
 | --- | --- | --- |
@@ -38,7 +47,7 @@ Run them from the repository root. Outputs go to `reproduction/out/`, which git 
 | `analyse_trial.py` | The trial tables in both plans: failure-mode buckets, created-date populations, identifier evidence and multi-candidate arrivals. | ~15 s |
 | `score_eval_set.py` | The #61 counts on openalex-scorer-eval v0.1. It writes the per-pair scores that `analyse_eval_set.py` reads. | ~1 min |
 | `analyse_eval_set.py` | The eval-set findings in `scorer-v2-model.md`. | ~1 min |
-| `fit_scorer_v2.py` | v2 script: fits the v2 parameters and writes `destiny_deduper/scorer_v2/parameters/fs_v1.yaml`. Thresholds are kept. | ~20 s |
+| `fit_scorer_v2.py` | v2 script: fits the v2 parameters and writes `destiny_deduper/scorer_v2/parameters/fs_v1.yaml`. Thresholds and comparison settings are kept from the existing file. | ~20 s |
 | `benchmark.py` | v2 script: compares 0.2.7 and v2 on the held-out halves and writes `out/benchmark.md`. | ~30 s |
 | `sample_trial_merges.py` | v2 script: draws v2 trial merges for a person to check by hand. | ~15 s |
 

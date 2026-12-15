@@ -14,6 +14,17 @@ Only the `fit` half of each dataset is used (see `_pairs.split_of`); `benchmark.
    Pairs that share a DOI, PMID or PMCID are held at "duplicate"; pairs with conflicting identifiers are decided
    by rule and left out.
 
+Terms used below:
+
+- pair levels: for one pair of records, the level of each field, e.g. `{"title": "exact_long", "authors":
+  "half_or_more", "pages": None}` (None: missing on a side). Record-linkage texts call this the comparison vector.
+- family: a set of levels that form one distribution. Most fields are one family; the date field is two (full
+  dates, and years only), because a pair is compared one way or the other, never both.
+- m and u: for each level, its share among duplicate pairs (m) and among non-duplicate pairs (u). The scorer's
+  weight for the level is log2(m / u).
+- EM (expectation-maximisation): fitting m, u and the prior on pairs without labels, by alternating between
+  estimating how likely each pair is to be a duplicate and re-counting m and u with those likelihoods as weights.
+
 Run from the repository root (needs the project's own environment, which has pandas):
 
     uv run --all-groups python reproduction/fit_scorer_v2.py
@@ -31,12 +42,14 @@ from typing import TYPE_CHECKING
 import yaml
 from _common import EVAL_FLAT, TRIAL, require
 from _pairs import load_eval, load_trial
+from loguru import logger
 
 from destiny_deduper.scorer_v2.comparisons import (
     COMPARISONS,
+    ComparisonSettings,
     compare_date,
     compare_venue,
-    comparison_vector,
+    field_levels,
 )
 from destiny_deduper.scorer_v2.model import (
     ScorerV2Options,
@@ -132,9 +145,11 @@ def family(field: str, level: str) -> str:
     return FAMILY_OF_LEVEL.get((field, level), field)
 
 
-def families(vector: dict[str, str | None]) -> dict[str, str]:
-    """Key a comparison vector by family, dropping missing fields."""
-    return {family(f, level): level for f, level in vector.items() if level is not None}
+def by_family(pair_levels: dict[str, str | None]) -> dict[str, str]:
+    """Regroup one pair's levels by family, dropping missing fields."""
+    return {
+        family(f, level): level for f, level in pair_levels.items() if level is not None
+    }
 
 
 def normalise(counts: Counter, levels: list[str]) -> dict[str, float]:
@@ -143,33 +158,33 @@ def normalise(counts: Counter, levels: list[str]) -> dict[str, float]:
     return {level: (counts[level] + SMOOTHING) / total for level in levels}
 
 
-def shadow_vector(a: Paper, b: Paper) -> dict[str, str]:
-    """Shadow families: the date by year only, and the venue by name only."""
+def shadow_levels(a: Paper, b: Paper, comparison: ComparisonSettings) -> dict[str, str]:
+    """Compare the shadow families: the date by year only, and the venue by name only."""
     hidden = {"publication_date": None, "venue_type": None}
     a_hidden, b_hidden = a.model_copy(update=hidden), b.model_copy(update=hidden)
     shadow = {
-        "date_year": compare_date(a_hidden, b_hidden),
-        "venue_untyped": compare_venue(a_hidden, b_hidden),
+        "date_year": compare_date(a_hidden, b_hidden, comparison),
+        "venue_untyped": compare_venue(a_hidden, b_hidden, comparison),
     }
     return {fam: level for fam, level in shadow.items() if level is not None}
 
 
 def count_m(
-    eval_vectors: list[dict[str, str]], eval_shadows: list[dict[str, str]]
+    eval_levels: list[dict[str, str]], eval_shadow_levels: list[dict[str, str]]
 ) -> dict[str, dict[str, float]]:
     """m for the counted families, from eval positives."""
     counts: dict[str, Counter] = defaultdict(Counter)
-    for vector in eval_vectors:
-        for fam, level in vector.items():
+    for pair_levels in eval_levels:
+        for fam, level in pair_levels.items():
             counts[fam][level] += 1
     counts["venue_untyped"] = Counter(
-        s["venue_untyped"] for s in eval_shadows if "venue_untyped" in s
+        s["venue_untyped"] for s in eval_shadow_levels if "venue_untyped" in s
     )
     return {fam: normalise(counts[fam], LEVELS[fam]) for fam in COUNTED_M}
 
 
 def run_em(
-    vectors: list[dict[str, str]],
+    all_pair_levels: list[dict[str, str]],
     clamped: list[bool],
     m_fixed: dict[str, dict[str, float]],
 ) -> tuple[float, dict, dict, list[float], tuple[dict, dict], int]:
@@ -179,8 +194,8 @@ def run_em(
         for fam in LEVELS
     }
     totals: dict[str, Counter] = defaultdict(Counter)
-    for vector in vectors:
-        for fam, level in vector.items():
+    for pair_levels in all_pair_levels:
+        for fam, level in pair_levels.items():
             totals[fam][level] += 1
     u = {fam: normalise(totals[fam], LEVELS[fam]) for fam in LEVELS}
     prior = 0.05
@@ -197,12 +212,12 @@ def run_em(
         weight_sum = 0.0
         log_likelihood = 0.0
         posteriors = []
-        for vector, is_clamped in zip(vectors, clamped, strict=True):
+        for pair_levels, is_clamped in zip(all_pair_levels, clamped, strict=True):
             log_m = math.log(prior) + sum(
-                math.log(m[fam][level]) for fam, level in vector.items()
+                math.log(m[fam][level]) for fam, level in pair_levels.items()
             )
             log_u = math.log(1 - prior) + sum(
-                math.log(u[fam][level]) for fam, level in vector.items()
+                math.log(u[fam][level]) for fam, level in pair_levels.items()
             )
             top = max(log_m, log_u)
             evidence = top + math.log(math.exp(log_m - top) + math.exp(log_u - top))
@@ -210,10 +225,10 @@ def run_em(
             posterior = 1.0 if is_clamped else math.exp(log_m - evidence)
             posteriors.append(posterior)
             weight_sum += posterior
-            for fam, level in vector.items():
+            for fam, level in pair_levels.items():
                 m_counts[fam][level] += posterior
                 u_counts[fam][level] += 1 - posterior
-        prior = min(max(weight_sum / len(vectors), 1e-6), 0.5)
+        prior = min(max(weight_sum / len(all_pair_levels), 1e-6), 0.5)
         for fam, levels in LEVELS.items():
             if fam in POOLED_M:
                 trial_m = normalise(m_counts[fam], levels)
@@ -240,15 +255,19 @@ def main() -> None:
     """Fit and write the parameters."""
     require(EVAL_FLAT, TRIAL / "records.csv", TRIAL / "scored-pairs.csv")
     options = ScorerV2Options()
+    existing = yaml.safe_load(PARAMETERS.read_text()) if PARAMETERS.exists() else {}
+    comparison = ComparisonSettings.model_validate(existing.get("comparison", {}))
 
     eval_pairs = [
         p for p in load_eval() if p.split == "fit" and p.stratum == "positive"
     ]
-    eval_vectors = [families(comparison_vector(p.a, p.b)) for p in eval_pairs]
-    m_fixed = count_m(eval_vectors, [shadow_vector(p.a, p.b) for p in eval_pairs])
-    print(f"eval positives used for m: {len(eval_pairs):,}")
+    eval_levels = [by_family(field_levels(p.a, p.b, comparison)) for p in eval_pairs]
+    m_fixed = count_m(
+        eval_levels, [shadow_levels(p.a, p.b, comparison) for p in eval_pairs]
+    )
+    logger.info(f"eval positives used for m: {len(eval_pairs):,}")
 
-    trial_vectors, trial_shadows, clamped = [], [], []
+    trial_levels, trial_shadow_levels, clamped = [], [], []
     n_conflict = 0
     for trial_pair in load_trial():
         pair = trial_pair.pair
@@ -257,26 +276,26 @@ def main() -> None:
         if identifier_conflict(pair.a, pair.b, options) is not None:
             n_conflict += 1
             continue
-        trial_vectors.append(families(comparison_vector(pair.a, pair.b)))
-        trial_shadows.append(shadow_vector(pair.a, pair.b))
+        trial_levels.append(by_family(field_levels(pair.a, pair.b, comparison)))
+        trial_shadow_levels.append(shadow_levels(pair.a, pair.b, comparison))
         clamped.append(identifier_shared(pair.a, pair.b))
-    print(
-        f"trial pairs for EM: {len(trial_vectors):,}"
+    logger.info(
+        f"trial pairs for EM: {len(trial_levels):,}"
         f" ({sum(clamped):,} sharing an identifier; {n_conflict:,} with conflicting identifiers left out)"
     )
 
-    em_vectors = [
-        {f: lv for f, lv in v.items() if f not in SHADOW} for v in trial_vectors
+    em_levels = [
+        {f: lv for f, lv in v.items() if f not in SHADOW} for v in trial_levels
     ]
     prior, m, u, posteriors, (_, u_counts), iterations = run_em(
-        em_vectors, clamped, m_fixed
+        em_levels, clamped, m_fixed
     )
-    print(
+    logger.info(
         f"EM: {iterations} iterations; share of candidates that are duplicates: {prior:.4f}"
     )
     for fam in SHADOW:
         counts: Counter = Counter()
-        for shadow, posterior in zip(trial_shadows, posteriors, strict=True):
+        for shadow, posterior in zip(trial_shadow_levels, posteriors, strict=True):
             if fam in shadow:
                 counts[shadow[fam]] += 1 - posterior
         u[fam] = normalise(counts, LEVELS[fam])
@@ -309,13 +328,13 @@ def main() -> None:
                 f" raw={raw:+.2f} non-duplicates={n_non:9.1f} weight={weight:+.2f}"
             )
 
-    existing = yaml.safe_load(PARAMETERS.read_text()) if PARAMETERS.exists() else {}
     parameters = {
         "name": "fs-v1",
         "prior_log2_odds": round(math.log2(prior / (1 - prior)), 6),
         "identifier_shared_weight": IDENTIFIER_SHARED_WEIGHT,
         # Thresholds are chosen by benchmark.py and kept across refits; see the plan.
         "thresholds": existing.get("thresholds", {"merge": 0.99, "review": 0.5}),
+        "comparison": comparison.model_dump(),
         "fields": fields,
         "provenance": {
             "fitted_at": datetime.now(UTC).date().isoformat(),
@@ -324,18 +343,35 @@ def main() -> None:
             "trial_records_sha256": sha256(TRIAL / "records.csv"),
             "trial_pairs_sha256": sha256(TRIAL / "scored-pairs.csv"),
             "eval_positives": len(eval_pairs),
-            "trial_pairs": len(trial_vectors),
+            "trial_pairs": len(trial_levels),
             "em_iterations": iterations,
         },
     }
-    header = (
-        "# Parameters of the v2 scorer, written by reproduction/fit_scorer_v2.py. Do not edit by hand, except\n"
-        "# `thresholds`, which are chosen with reproduction/benchmark.py and kept across refits.\n"
-    )
+    header = """\
+# Parameters of the v2 scorer (destiny_deduper/scorer_v2/model.py explains the model in plain terms).
+#
+# Written by reproduction/fit_scorer_v2.py. Do not edit by hand, except `thresholds` and `comparison`, which the
+# fit keeps across refits; refit after changing `comparison`, because the weights depend on it.
+#
+# name: version of these parameters, recorded with every decision by get_library_info().
+# prior_log2_odds: log2 odds that a retrieved candidate is a duplicate, before looking at any field. Fitted by EM
+#   on the trial's candidate pairs: about 2% of them are duplicates, which is about -5.5.
+# identifier_shared_weight: added when the records share a DOI, PMID or PMCID. Not fitted (too few such pairs to
+#   fit); 20 means a shared identifier decides the pair unless the fields strongly disagree.
+# thresholds: on the final probability. merge: a single candidate at or above it is a duplicate. review: a
+#   candidate at or above it, but below merge (or several above merge), sends the arrival to review. Chosen with
+#   reproduction/benchmark.py and hand checks; see docs/plans/scorer-v2-model.md, "Operating point".
+# comparison: the cut-offs that turn field comparisons into levels (ComparisonSettings in comparisons.py).
+# fields: for each field, its levels. For each level, m is its estimated share among duplicate pairs, u its
+#   share among non-duplicate pairs that look alike, and weight is the log2 Bayes factor the scorer adds:
+#   log2(m / u), shrunk towards 0 when few non-duplicates back a positive weight, and floored at -10.
+#   A field missing on either side adds nothing.
+# provenance: when and from which data (SHA-256 of each input) the parameters were fitted.
+"""
     PARAMETERS.write_text(
         header + yaml.safe_dump(parameters, sort_keys=False, allow_unicode=True)
     )
-    print(f"wrote {PARAMETERS}")
+    logger.info(f"wrote {PARAMETERS}")
 
 
 if __name__ == "__main__":

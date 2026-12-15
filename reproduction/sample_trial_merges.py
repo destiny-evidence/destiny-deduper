@@ -17,6 +17,7 @@ from collections import defaultdict
 
 from _common import OUT, TRIAL, require
 from _pairs import TrialPair, load_trial
+from loguru import logger
 
 from destiny_deduper.scorer_v2.model import Outcome, decide, load_parameters
 
@@ -59,7 +60,7 @@ def merges() -> list[tuple[TrialPair, float, dict[str, str]]]:
 
 def main() -> None:
     """Print and save a sample."""
-    require(TRIAL / "records.csv")
+    require(TRIAL / "records.csv", TRIAL / "scored-pairs.csv")
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--size", type=int, default=80)
@@ -92,7 +93,7 @@ def main() -> None:
                     f"  {side} "
                     + " | ".join(f"{k}={record[k]}" for k in SHOWN if record[k])
                 )
-    print(f"\n{len(sample)} of {len(population)} merges; ids written to {path}")
+    logger.info(f"{len(sample)} of {len(population)} merges; ids written to {path}")
 
 
 if __name__ == "__main__":

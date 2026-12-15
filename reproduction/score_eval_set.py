@@ -1,6 +1,8 @@
+# Inline script metadata (PEP 723): `uv run <script>` reads this block and runs the script in its own
+# environment with these dependencies, independent of this repository's code.
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["destiny-deduper==0.2.7"]
+# dependencies = ["destiny-deduper==0.2.7", "loguru>=0.7"]
 # ///
 """
 Score openalex-scorer-eval v0.1 with destiny-deduper 0.2.7 and reproduce the #61 counts.
@@ -23,13 +25,15 @@ import gzip
 import json
 from collections import Counter
 
-from _common import EVAL_FLAT, EVAL_SCORES, OUT, THRESHOLD, VENUE_TYPES, require
+from _common import EVAL_FLAT, EVAL_SCORES, OUT, VENUE_TYPES, legacy_threshold, require
 from destiny_sdk.enhancements import AuthorPosition, Authorship
 from destiny_sdk.identifiers import DOIIdentifier, PubMedIdentifier
 
 from destiny_deduper.data_models import Paper
 from destiny_deduper.dedupe import Deduper
 from destiny_deduper.logger import logger
+
+THRESHOLD = legacy_threshold()
 
 logger.disable("destiny_deduper")
 
@@ -59,6 +63,7 @@ def paper(row: dict[str, str], side: str, *, drop_journal: bool) -> Paper | None
     """Build one side of a pair as a Paper, or None if it has no usable value."""
 
     def get(field: str) -> str | None:
+        """Return one field of this side, or None if empty."""
         return row[f"{side}_{field}"] or None
 
     pmid = get("pubmed_id")
@@ -133,7 +138,7 @@ def main() -> None:
             f" same_publication {approved[variant, 'same_publication']:6}"
             f"  different_publication {approved[variant, 'different_publication']:4}"
         )
-    print(f"wrote {EVAL_SCORES}")
+    logger.info(f"wrote {EVAL_SCORES}")
 
 
 if __name__ == "__main__":
