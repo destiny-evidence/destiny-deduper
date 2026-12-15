@@ -1,12 +1,38 @@
 """
 The v2 scorer: identifier rules, then a Fellegi-Sunter comparison model.
 
-For each field the pair falls into one level (see `comparisons`). Each level carries a weight `log2(m / u)`,
-where `m` is the share of duplicate pairs and `u` the share of non-duplicate pairs at that level. A missing field
-carries no weight. The match weight is the prior log-odds plus the sum of the field weights, and the probability
-is `1 / (1 + 2 ** -weight)`.
+How it decides whether two records are the same work, in plain terms:
 
-Parameters are fitted offline (`reproduction/fit_scorer_v2.py`) and shipped as YAML in `parameters/`.
+1. Identifier rules come first. If the records carry conflicting persistent identifiers (two different DOIs,
+   PMIDs or PMCIDs), they are different works and scoring stops. If they share one, that alone is near-decisive.
+
+2. Otherwise each field is put into one named level. The title, for example, is `exact_long` (the same title,
+   with enough informative words), `exact_short` (the same, but short and generic like "Book Reviews"),
+   `numbers_differ` ("Carta de enero 4" against "Carta de enero 10"), and so on. A field missing on either side has
+   no level. See `comparisons.py` for every level.
+
+3. Each level has a weight: how much more often that level occurs between duplicates than between different works
+   that look alike. In the fitted parameters, two records with an exact long title are about 18 times more likely to
+   be duplicates than not (weight +4.2, in powers of 2); two records whose title numbers conflict are about 1,000
+   times less likely (weight -10). Agreement pushes the score up, disagreement pushes it down, and a missing field
+   leaves it alone. This is the difference from the legacy scorer, where a disagreeing field and a missing field
+   both scored 0.
+
+4. The weights are added to a starting point, the prior: before looking at any field, only about 2% of the
+   candidates destiny-repository retrieves for a record are duplicates of it (prior -5.47). The total is converted to
+   a probability, `1 / (1 + 2 ** -total)`.
+
+A worked example with the shipped parameters: two letters from one repository, "Carta de junio 2 de 1843" and
+"Carta de junio 24 de 1843", same author and year. Prior -5.47, title numbers differ -10, authors match +0.37,
+years match +0.10, same repository -1.83: a total of -16.84, a probability of about 0.00001. Two copies of one
+article, one in a repository and one in a journal, with the same long title, authors, year and pages: -5.47 + 4.22
++ 0.37 + 0.10 + 2.12 + 0.27 = 1.62, a probability of 0.754, just above the 0.75 merge threshold. If volume and
+issue also agree (+0.52, +0.62), it is 0.871.
+
+The name comes from Fellegi and Sunter (1969), who set out this way of weighing agreement and disagreement for
+record linkage; it is what tools such as Splink implement. The parameters (the levels' weights, the prior, the
+thresholds and the comparison cut-offs) are fitted offline by `reproduction/fit_scorer_v2.py` and shipped as YAML
+in `parameters/`.
 """
 
 from __future__ import annotations
@@ -29,7 +55,11 @@ from destiny_deduper.pair_score_result import (
     PairLabel,
     PairScoreResult,
 )
-from destiny_deduper.scorer_v2.comparisons import REPOSITORY, comparison_vector
+from destiny_deduper.scorer_v2.comparisons import (
+    REPOSITORY,
+    ComparisonSettings,
+    field_levels,
+)
 from destiny_deduper.scorer_v2.normalise import (
     doi_key,
     doi_prefix,
@@ -77,6 +107,7 @@ class ScorerV2Parameters(BaseModel):
     prior_log2_odds: float
     identifier_shared_weight: float
     thresholds: Thresholds
+    comparison: ComparisonSettings = Field(default_factory=ComparisonSettings)
     fields: dict[str, dict[str, LevelParameters]]
     provenance: dict[str, object] = Field(default_factory=dict)
 
@@ -127,6 +158,7 @@ def load_parameters(name: str = DEFAULT_PARAMETERS) -> ScorerV2Parameters:
 
 
 def _pmcids(paper: Paper) -> frozenset[str]:
+    """Return the PMCIDs found in a record's landing pages."""
     return (
         landing_page_ids(paper.landing_pages)["pmcid"]
         if paper.landing_pages
@@ -135,6 +167,7 @@ def _pmcids(paper: Paper) -> frozenset[str]:
 
 
 def _doi(paper: Paper) -> str | None:
+    """Return a record's DOI in comparable form, or None."""
     return doi_key(getattr(paper.doi, "identifier", None)) if paper.doi else None
 
 
@@ -200,6 +233,7 @@ def identifier_shared(a: Paper, b: Paper) -> bool:
 
 
 def _field_status(level: str | None, a: Paper, b: Paper, field: str) -> FieldStatus:
+    """Return the FieldStatus of a field: compared, or which side is missing it."""
     if level is not None:
         return FieldStatus.COMPARED
     attribute = {
@@ -238,7 +272,7 @@ def score_pair(
             label=PairLabel.NOT_DUPLICATE,
         )
 
-    levels = comparison_vector(a, b)
+    levels = field_levels(a, b, parameters.comparison)
     shared = identifier_shared(a, b)
     if not shared and all(level is None for level in levels.values()):
         return PairScoreResult(

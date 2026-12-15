@@ -17,6 +17,7 @@ from destiny_deduper.pair_score_result import (
 )
 from destiny_deduper.scorer_v2 import Outcome, decide, load_parameters, score_pair
 from destiny_deduper.scorer_v2.comparisons import (
+    ComparisonSettings,
     compare_authors,
     compare_date,
     compare_issue,
@@ -24,6 +25,7 @@ from destiny_deduper.scorer_v2.comparisons import (
     compare_pages,
     compare_title,
     compare_venue,
+    field_levels,
 )
 from destiny_deduper.scorer_v2.model import identifier_conflict
 from destiny_deduper.scorer_v2.normalise import (
@@ -600,3 +602,16 @@ def test_convert_ref_to_paper_fills_the_v2_fields(valid_complete_destiny_referen
 )
 def test_issn_validator_runs(issn, kept):
     assert Paper(title="t", issn=issn).issn == kept
+
+
+def test_comparison_settings_live_in_the_parameters():
+    assert load_parameters().comparison == ComparisonSettings()
+
+
+def test_comparison_settings_change_the_levels():
+    a, b = paper(title="x", year=1987), paper(title="x", year=1986)
+    assert compare_date(a, b) == "year_close"
+    assert compare_date(a, b, ComparisonSettings(close_years=0)) == "year_far"
+    levels = field_levels(a, b, ComparisonSettings(close_years=0))
+    assert levels["date"] == "year_far"
+    assert levels["pages"] is None

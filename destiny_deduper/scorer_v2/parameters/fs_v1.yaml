@@ -1,11 +1,38 @@
-# Parameters of the v2 scorer, written by reproduction/fit_scorer_v2.py. Do not edit by hand, except
-# `thresholds`, which are chosen with reproduction/benchmark.py and kept across refits.
+# Parameters of the v2 scorer (destiny_deduper/scorer_v2/model.py explains the model in plain terms).
+#
+# Written by reproduction/fit_scorer_v2.py. Do not edit by hand, except `thresholds` and `comparison`, which the
+# fit keeps across refits; refit after changing `comparison`, because the weights depend on it.
+#
+# name: version of these parameters, recorded with every decision by get_library_info().
+# prior_log2_odds: log2 odds that a retrieved candidate is a duplicate, before looking at any field. Fitted by EM
+#   on the trial's candidate pairs: about 2% of them are duplicates, which is about -5.5.
+# identifier_shared_weight: added when the records share a DOI, PMID or PMCID. Not fitted (too few such pairs to
+#   fit); 20 means a shared identifier decides the pair unless the fields strongly disagree.
+# thresholds: on the final probability. merge: a single candidate at or above it is a duplicate. review: a
+#   candidate at or above it, but below merge (or several above merge), sends the arrival to review. Chosen with
+#   reproduction/benchmark.py and hand checks; see docs/plans/scorer-v2-model.md, "Operating point".
+# comparison: the cut-offs that turn field comparisons into levels (ComparisonSettings in comparisons.py).
+# fields: for each field, its levels. For each level, m is its estimated share among duplicate pairs, u its
+#   share among non-duplicate pairs that look alike, and weight is the log2 Bayes factor the scorer adds:
+#   log2(m / u), shrunk towards 0 when few non-duplicates back a positive weight, and floored at -10.
+#   A field missing on either side adds nothing.
+# provenance: when and from which data (SHA-256 of each input) the parameters were fitted.
 name: fs-v1
 prior_log2_odds: -5.466287
 identifier_shared_weight: 20.0
 thresholds:
   merge: 0.75
   review: 0.5
+comparison:
+  short_title_words: 4
+  informative_word_length: 3
+  near_title_similarity: 0.95
+  partial_title_similarity: 0.85
+  same_word_similarity: 0.75
+  same_venue_similarity: 0.92
+  close_years: 2
+  close_days: 31
+  half_of_authors: 0.5
 fields:
   title:
     exact_long:
@@ -144,7 +171,7 @@ fields:
       u: 0.998158
       weight: -9.519
 provenance:
-  fitted_at: '2026-12-14'
+  fitted_at: '2026-12-15'
   script: reproduction/fit_scorer_v2.py
   eval_set_sha256: c4cf01f065448982ec5928aefb8e92553cbca1b9c491f1bfb186bc078a3f3dff
   trial_records_sha256: 0f352ac2fc19a186bad2feeffed93724327ef853304daf19d5cc4c2611f230ac
