@@ -6,7 +6,7 @@ Status: superseded by `scorer-v2-model.md` (2026-12-14), which keeps step 0 and 
 
 destiny-repository trialled destiny-deduper 0.2.7 on six nightly OpenAlex imports. It proposed 5,799 merges, and many of them were different works. We reproduced every proposed score exactly with the released code. The causes are known and sit in the scorer:
 
-- Proposals rest on very little evidence.
+- Most proposals were decided on very few fields. 91% were scored on title, authors, year and venue name only, with no identifier, page or issue to confirm them.
 - Disagreement between fields is never counted against a match.
 - Repository names are scored as journal agreement.
 
@@ -190,9 +190,11 @@ Suggestions for destiny-repository:
 
 ## Other defects found
 
-- **`Paper.check_valid_issn` never runs.** `@classmethod` is applied above `@field_validator`, so the validator is not registered. Its regex also ends in `$.` and could never match. Any string is accepted as an ISSN today.
-- **`Deduper.dedupe_weighted` duplicates `score_pair`** and hard-codes the 0.9 DOI factor instead of reading the config. The README and `deduplication_workflows.md` still point users to it.
-- **`compare_openalex_id` compares IDs with Jaro-Winkler,** so consecutive IDs look similar. It is unweighted today, but would mislead if it were ever weighted.
+All three are fixed in #63.
+
+- **`Paper.check_valid_issn` never ran.** `@classmethod` was applied above `@field_validator`, so the validator was not registered. Its regex also ended in `$.` and could never match, so any string was accepted as an ISSN. Fixed: the validator now runs, and an invalid ISSN is dropped.
+- **`Deduper.dedupe_weighted` duplicated `score_pair`.** It hard-coded the 0.9 DOI factor instead of reading the config, and the README and `deduplication_workflows.md` pointed users to it. Fixed: it is deprecated and delegates to the legacy `score_pair`, and both documents now use `score_pair`.
+- **`compare_openalex_id` compared IDs with Jaro-Winkler,** so consecutive IDs looked similar. It was unweighted, but would have misled if it were ever weighted. Fixed: IDs are compared exactly.
 
 ## Open items
 

@@ -1,5 +1,9 @@
 # Plan: a re-specified pair scorer (scorer v2) for #61 and #62
 
+## tl, dr
+
+The 0.2.7 scorer merged different works because it scored a disagreeing field the same as a missing one, gave full credit for common values such as a shared repository name, and decided each candidate pair on its own. This plan replaces it with an opt-in scorer that applies identifier rules first, then weighs each field's agreement and disagreement with a fitted Fellegi–Sunter model, and decides per arriving record, sending ambiguous cases to review. On held-out data it finds 32% of known duplicates instead of 20%, makes no false merges among the clean labelled negatives, and drops every sibling-record merge from the trial; what remains before it becomes the default is human adjudication and a biomedical regression check.
+
 Status: implemented (opt-in), 2026-12-14. See "Implementation and results" for what changed from the proposal, and for what remains before v2 becomes the default. Includes findings from the labelled openalex-scorer-eval v0.1 set and decisions D1–D2. Every figure is reproducible with the scripts in `reproduction/`. Supersedes steps 1–6 of `issue-62-false-merges.md`; step 0 (evaluation harness) is kept and still comes first.
 
 ## Why patch-by-patch is not enough
