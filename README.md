@@ -87,9 +87,10 @@ paper_a = convert_ref_to_paper(ref_a)
 paper_b = convert_ref_to_paper(ref_b)
 
 deduper = Deduper(reference=paper_a, candidates=[paper_b])
-probability = deduper.dedupe_weighted(paper_a, paper_b)
+result = deduper.score_pair(paper_a, paper_b)
 
-print(probability)
+print(result.probability)
+print(result.label)
 ```
 
 ### Using citations imported from csv

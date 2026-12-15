@@ -1,5 +1,6 @@
 """Deduplication workflow, in main class `Deduper` with various algorithms."""
 
+import warnings
 from enum import StrEnum, auto
 from math import exp
 from typing import Literal
@@ -44,6 +45,11 @@ WEIGHTS = settings.weights.model_dump()
 INTERCEPT: float = settings.weights.intercept
 DOI_MISMATCH_PENALTY = settings.doi_mismatch_penalty
 JOURNAL_ABBREVIATION_THRESHOLD = settings.thresholds.journal.abbreviation
+
+
+def _normalise_openalex_id(record: Paper) -> str:
+    """Return a record's OpenAlex work id ("W123"), or an empty string. The SDK already strips URL prefixes."""
+    return str(record.openalex_id.identifier) if record.openalex_id else ""
 
 
 class StringDistanceAlgorithm(StrEnum):
@@ -544,97 +550,36 @@ class Deduper:
         **kwargs,
     ) -> float:
         """
-        Hierarchical weighted deduplication algorithm using logistic regression.
+        Score a pair with the legacy weighted model and return only the probability.
 
-        Implements early stopping logic:
-        - If DOI and PAGES both present and both don't match -> STOP (return 0.0)
-        - Otherwise compute weighted scores using logistic regression coefficients
-        - Applies sigmoid function to get probability
-
-        Weights from logistic regression:
-        - doi: 2.28
-        - title: 6.38
-        - authors: 2.44
-        - year: 0.12
-        - journal: 1.42
-        - pages: 1.01
-        - volume: 0.38
-        - issue: -0.22 (negative weight)
-        - intercept: -8.80
+        Deprecated: use `score_pair`, which returns the probability together with the field results and any
+        early-stop reason. This method used to duplicate `score_pair` with a hard-coded DOI mismatch factor; it
+        now delegates to `score_pair` with the legacy scorer, so the two always agree.
 
         Args:
             record_a (Paper): first paper to compare
             record_b (Paper): second paper to compare
             string_distance_algorithm (StringDistanceAlgorithm | None): algorithm for string comparisons
+            weights (dict[str, float]): field weights of the logistic model
+            intercept (float): intercept of the logistic model
             **kwargs: additional arguments passed to comparison methods
 
         Returns:
             float: probability between 0 and 1 that records are duplicates
 
         """
-        if string_distance_algorithm is None:
-            string_distance_algorithm = self.default_string_distance_algorithm
-
-        kwargs.update({"string_distance_algorithm": string_distance_algorithm})
-
-        if self.should_early_stop(record_a, record_b) is not None:
-            return 0.0
-
-        weighted_scores = {}
-        for field, weight in weights.items():
-            if field == "intercept":
-                continue
-
-            # check if both records have field from weights
-            val_a = getattr(record_a, field, None)
-            val_b = getattr(record_b, field, None)
-
-            if val_a is None or val_b is None:
-                logger.debug(
-                    f"missing record. {field} record_a: {val_a},"
-                    f"{field} record_b: {val_b}"
-                )
-                continue
-
-            compare_method_name = f"compare_{field}"
-            compare_method = getattr(self, compare_method_name, None)
-
-            if compare_method is None:
-                logger.warning(f"No compare method for field: {field}")
-                continue
-
-            try:
-                comparison = compare_method(record_a, record_b, **kwargs)
-                weighted_score = comparison.score * weight
-                weighted_scores[field] = weighted_score
-            except (ValueError, TypeError, AttributeError) as e:
-                logger.error(f"Error comparing {field}: {e}")
-                continue
-
-        # sum weighted scores + intercept & apply sigmoid
-        # to pseudo-standardise the scores b/w 0 and 1.
-        # NOTE: if we wanted to use non logit-derived weights,
-        # we could use the SD and mean of the actual distribution
-        # of scores to standardise. that might in fact be better.
-        # but let's stick with this for now.
-        raw_score = sum(weighted_scores.values()) + intercept
-        logger.debug(f"Raw score (before sigmoid): {raw_score:.4f}")
-        probability = 1 / (1 + exp(-raw_score))
-        logger.debug(f"Weighted dedup probability: {probability:.4f}")
-
-        # Apply DOI mismatch penalty if both DOIs are present and do not match
-        doi_a = getattr(record_a, "doi", None)
-        doi_b = getattr(record_b, "doi", None)
-        penalty_factor = 1.0
-        if doi_a is not None and doi_b is not None:
-            norm_a = normalise_doi(getattr(doi_a, "identifier", None))
-            norm_b = normalise_doi(getattr(doi_b, "identifier", None))
-            if norm_a and norm_b and norm_a != norm_b:
-                penalty_factor = 0.9
-                logger.debug(
-                    f"DOI mismatch penalty applied: {norm_a} != {norm_b}, factor={penalty_factor}"
-                )
-        return probability * penalty_factor
+        warnings.warn(
+            "Deduper.dedupe_weighted is deprecated; use Deduper.score_pair",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        config = ScorePairConfig(
+            string_distance_algorithm=string_distance_algorithm,
+            weights=weights,
+            intercept=intercept,
+            scorer="legacy",
+        )
+        return self.score_pair(record_a, record_b, config=config, **kwargs).probability
 
     def should_early_stop(
         self,
@@ -685,47 +630,26 @@ class Deduper:
         self,
         record_a: Paper,
         record_b: Paper,
-        method: Literal["string_match", "http", "both"] = "string_match",
         **kwargs,
     ) -> ComparisonOutput:
         """
-        Compare two openalex ids.
+        Compare two OpenAlex ids: 1.0 if they name the same work, 0.0 otherwise.
 
-        NOTE: `http` might be a method where we follow the url (requests?) for
-        doi_a and doi_b and check if they're the same (maybe string distance on
-        the resulting html?).
+        Ids are compared exactly (the SDK normalises `https://openalex.org/W...` to `W...`). They used to be
+        compared with Jaro-Winkler, which made consecutive ids such as W7225224595 and W7225224596 look
+        nearly identical although they name unrelated works.
 
         Args:
             record_a (Paper): a Paper instance.
             record_b (Paper): a Paper instance.
-            method (Literal[&quot;string_match&quot;, &quot;http&quot;, &quot;both&quot;], optional): _description_. Defaults to "string_match".
 
         Returns:
-            float: between 0 and 1.
+            ComparisonOutput: normalised ids and a score of 1.0 or 0.0.
 
         """
-        openalex_id_a_str = (
-            str(record_a.openalex_id.identifier) if record_a.openalex_id else ""
-        )
-        openalex_id_b_str = (
-            str(record_b.openalex_id.identifier) if record_b.openalex_id else ""
-        )
-
-        if method == "string_match":
-            # NOTE - does this even make sense? i think this is what @kaitlynhair code is doing
-            # but does approximate string similarity imply similarity of the
-            # underlying record, or should we just do a == b comparison?
-            score = (
-                Deduper.calculate_string_distance(
-                    openalex_id_a_str, openalex_id_b_str, **kwargs
-                )
-                if openalex_id_a_str and openalex_id_b_str
-                else 0.0
-            )
-            return self._comparison_output(openalex_id_a_str, openalex_id_b_str, score)
-
-        not_implemented_error = f"method {method} is not yet implemented."
-        raise NotImplementedError(not_implemented_error)
+        id_a = _normalise_openalex_id(record_a)
+        id_b = _normalise_openalex_id(record_b)
+        return self._comparison_output(id_a, id_b, float(bool(id_a and id_a == id_b)))
 
     def compare_pubmed_id(
         self,

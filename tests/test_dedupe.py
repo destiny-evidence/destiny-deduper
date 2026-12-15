@@ -1,7 +1,7 @@
 """Tests for app/dedupe.py."""
 
 import pytest
-from destiny_sdk.identifiers import DOIIdentifier, PubMedIdentifier
+from destiny_sdk.identifiers import DOIIdentifier, OpenAlexIdentifier, PubMedIdentifier
 from loguru import logger
 
 from destiny_deduper.data_models import Paper
@@ -138,3 +138,29 @@ def test_compare_authors_no_authors_returns_zero(paper_with_doi):
     deduper = Deduper(reference=paper_with_doi, candidates=[paper_with_doi])
     score = deduper.compare_authors(paper_with_doi, paper_with_doi)
     assert score.score == 0.0
+
+
+def test_dedupe_weighted_is_score_pair_and_deprecated(fixture_pairs, fixture_papers):
+    for fixture_pair in fixture_pairs:
+        record_a = fixture_papers[int(fixture_pair["record_id_a"])]
+        record_b = fixture_papers[int(fixture_pair["record_id_b"])]
+        deduper = Deduper(reference=record_a, candidates=[record_b])
+        with pytest.warns(DeprecationWarning, match="score_pair"):
+            probability = deduper.dedupe_weighted(record_a, record_b)
+        assert probability == deduper.score_pair(record_a, record_b).probability
+
+
+@pytest.mark.parametrize(
+    ("id_a", "id_b", "score"),
+    [
+        ("W7225224595", "W7225224595", 1.0),
+        ("https://openalex.org/W7225224595", "W7225224595", 1.0),
+        # consecutive ids name unrelated works
+        ("W7225224595", "W7225224596", 0.0),
+    ],
+)
+def test_compare_openalex_id_is_exact(id_a, id_b, score):
+    record_a = Paper(title="t", openalex_id=OpenAlexIdentifier(identifier=id_a))
+    record_b = Paper(title="t", openalex_id=OpenAlexIdentifier(identifier=id_b))
+    deduper = Deduper(reference=record_a, candidates=[record_b])
+    assert deduper.compare_openalex_id(record_a, record_b).score == score
