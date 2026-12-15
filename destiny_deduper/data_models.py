@@ -1,6 +1,7 @@
 """Data models and associated methods used to specify input and output data."""
 
 import re
+from datetime import date
 from typing import Self
 
 from destiny_sdk.enhancements import (
@@ -39,15 +40,26 @@ class Paper(BaseModel):
     pages: str | None = Field(default=None)
     volume: str | None = Field(default=None)
     issue: str | None = Field(default=None)
+    # Used by the v2 scorer only; the legacy scorer ignores them.
+    venue_type: str | None = Field(
+        default=None,
+        description="Type of the venue, as OpenAlex source types: journal, repository, conference, ...",
+    )
+    publication_date: date | None = Field(default=None)
+    landing_pages: list[str] | None = Field(default=None)
+    work_type: str | None = Field(
+        default=None,
+        description="Type of the work, as OpenAlex work types: article, preprint, dataset, ...",
+    )
 
-    @classmethod
     @field_validator("issn", mode="before")
+    @classmethod
     def check_valid_issn(cls, v: str | None) -> str | None:
-        """Ensure issn (if present) is valid."""
+        """Ensure issn (if present) is valid; drop it otherwise."""
         if v:
-            issn_regex = re.compile(r"^[0-9]{4}-[0-9]{3}[0-9X]$.")
-            if issn_regex.match(v):
-                return v
+            issn_regex = re.compile(r"^[0-9]{4}-[0-9]{3}[0-9X]$")
+            if issn_regex.match(v.strip().upper()):
+                return v.strip().upper()
         return None
 
     @model_validator(mode="after")
@@ -143,6 +155,13 @@ def convert_ref_to_paper(ref: ReferenceFileInput | Reference) -> Paper:
                 bib_enh = enh_content
                 continue
 
+    venue = bib_enh.publication_venue if bib_enh else None
+    venue_type = venue.venue_type.value if venue and venue.venue_type else None
+    publication_date = bib_enh.publication_date if bib_enh else None
+    landing_pages = [
+        str(loc.landing_page_url) for loc in loc_enh or [] if loc.landing_page_url
+    ] or None
+
     title = bib_enh.title if bib_enh else None
     authors = bib_enh.authorship if bib_enh else None
     year = bib_enh.publication_year if bib_enh else None
@@ -183,4 +202,7 @@ def convert_ref_to_paper(ref: ReferenceFileInput | Reference) -> Paper:
         pages=pages,
         volume=volume,
         issue=issue,
+        venue_type=venue_type,
+        publication_date=publication_date,
+        landing_pages=landing_pages,
     )

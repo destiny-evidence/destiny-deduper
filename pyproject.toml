@@ -34,6 +34,7 @@ dependencies = [
     "pydantic-extra-types>=2.10.5",
     "pydantic-settings[yaml]>=2.10.1",
     "pydantic>=2.11.7",
+    "pyyaml>=6.0",
     "rapidfuzz>=3.14.5",
 ]
 description = "A suite of tools for deduplicating DESTINY Works"
@@ -55,7 +56,13 @@ pythonpath = "."
 testpaths = ["tests"]
 
 [tool.ruff]
-extend-exclude = ["/notebooks", "app/migrations/versions/*.py", "deduplication_workflows.md", "docs/*.py"]
+extend-exclude = [
+    "/notebooks",
+    "app/migrations/versions/*.py",
+    "deduplication_workflows.md",
+    "docs/*.py",
+    "reproduction/rescore.py", # verbatim copy of the #62 attachment; kept byte-identical
+]
 fix = true
 force-exclude = true
 target-version = "py312"
@@ -78,7 +85,10 @@ lint.ignore = [
     "TD002", # name for TO DO
     "TD003", # pedantic issue number requester in to dos
 ]
-lint.per-file-ignores = {"tests*" = [
+lint.per-file-ignores = {"reproduction/*" = [
+    "INP001", # standalone uv scripts, not a package
+    "T201", # scripts report by printing
+], "tests*" = [
     "ANN001", # No return type annotation
     "ANN201", # No return type annotation
     "ANN202", # no return type ann for private funcs
@@ -113,7 +123,7 @@ prerelease = false
 package-dir = {"" = "."}
 
 [tool.setuptools.package-data]
-destiny_deduper = [".config.yaml"]
+destiny_deduper = [".config.yaml", "scorer_v2/parameters/*.yaml"]
 
 [tool.setuptools.packages.find]
 exclude = ["misc*", "notebooks*", "tests*"]
@@ -132,6 +142,7 @@ exclude = [
     "destiny_deduper/algorithm",
     "notebooks",
     "notebooks/**",
+    "reproduction/**", # uv scripts with their own pinned dependencies
     "tests",
     "tests/**",
 ]

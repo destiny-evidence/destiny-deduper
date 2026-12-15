@@ -2,6 +2,10 @@
 
 ## Purpose
 
+> Note: the loading and blocking calls in the examples below predate the current `destiny_deduper.algorithm` API.
+> `load_reference_csv` now returns a list of `Paper`s, and `build_blocked_pairs` takes papers, not a DataFrame.
+> The scoring calls are current.
+
 This guide provides two distinct workflows:
 
 1. New deduplication workflow: use when your dataset is unlabeled, and you want duplicate decisions and deduplicated output.
@@ -9,9 +13,12 @@ This guide provides two distinct workflows:
 
 ## Recommended Default Policy
 
-Use the weighted method in `Deduper`:
+Score pairs with `Deduper.score_pair`. It uses the legacy weighted model with the packaged weights and intercept, unless you pass a `ScorePairConfig`. The opt-in v2 scorer is described in the README.
 
-- `Deduper.dedupe_weighted(..., weights=WEIGHTS, intercept=INTERCEPT)`
+- `Deduper.score_pair(record_a, record_b)`, returning a `PairScoreResult`
+- `Deduper.score_pair(record_a, record_b, config=ScorePairConfig(weights=..., intercept=...))` to recalibrate
+
+`Deduper.dedupe_weighted` is deprecated. It now delegates to `score_pair` and returns only the probability.
 
 We recommend using this default decision rule unless you are recalibrating on fresh labeled data:
 
@@ -27,14 +34,14 @@ Steps:
 1. Load unlabeled data
 2. Build a dataset of candidate pairs using inbuilt blocking criteria
 3. Build validated record cache
-4. Score with `dedupe_weighted`.
+4. Score with `score_pair`.
 5. Apply duplicate decision rule (`prob > 0.85`).
 6. Resolve duplicate clusters and export unique records.
 
 Why build a validated record cache before scoring?
 
 - In this unlabeled workflow, rows are converted into validated `Paper` objects before scoring.
-- `dedupe_weighted` compares record objects, so conversion from raw rows is required.
+- `score_pair` compares record objects, so conversion from raw rows is required.
 - This class-based object layer also helps align the toolkit interface with DESTINY SDK usage patterns.
 - Validation happens once up front, so malformed rows are caught early rather than inside the scoring loop.
 - Pair scoring repeatedly looks up `id_a` and `id_b`; cache lookups are fast and avoid repeated dataframe filtering.
@@ -44,11 +51,11 @@ Minimal example:
 
 ```python
 import pandas as pd
-from app.candidate_selection import BLOCK_RULES, build_blocked_pairs
-from app.dedupe import Deduper, INTERCEPT, WEIGHTS
-from app.import_references import CsvLoadConfig, DEFAULT_COLUMNS, load_reference_csv
-from app.record_cache import build_record_cache
-from app.record_resolution import remove_duplicates
+from destiny_deduper.algorithm.candidate_selection import BLOCK_RULES, build_blocked_pairs
+from destiny_deduper.algorithm.import_references import CsvLoadConfig, DEFAULT_COLUMNS, load_reference_csv
+from destiny_deduper.algorithm.record_cache import build_record_cache
+from destiny_deduper.algorithm.record_resolution import remove_duplicates
+from destiny_deduper.dedupe import Deduper
 
 THRESHOLD = 0.85
 
@@ -86,13 +93,8 @@ for row in pairs_df.itertuples(index=False):
     if rec_a is None or rec_b is None:
         continue
 
-    prob = deduper.dedupe_weighted(
-        rec_a,
-        rec_b,
-        weights=WEIGHTS,
-        intercept=INTERCEPT,
-    )
-    rows.append({"id_a": row.id_a, "id_b": row.id_b, "prob": prob})
+    result = deduper.score_pair(rec_a, rec_b)
+    rows.append({"id_a": row.id_a, "id_b": row.id_b, "prob": result.probability})
 
 # apply decision rule to determine dupes from non-dupes
 scored_df = pd.DataFrame(rows)
@@ -119,29 +121,20 @@ Retention strategy options for `remove_duplicates`:
 - `metadata_richness`
 - `min_recordid`
 
-### `dedupe_weighted` Output Modes
+### What `score_pair` returns
 
-`dedupe_weighted` supports two return modes:
+`score_pair` returns a `PairScoreResult`:
 
-(1) Probability-only mode (default):
-
-```python
-probability = deduper.dedupe_weighted(rec_a, rec_b, weights=WEIGHTS, intercept=INTERCEPT)
-```
-
-(2) Detailed mode:
+- `probability`: the duplicate probability;
+- `label`: `duplicate`, `not_duplicate` or `unscorable`;
+- `early_stop_reason`: why scoring stopped before the model, if it did;
+- `field_results`: the per-field values, normalised values and scores, for diagnostics and error analysis.
 
 ```python
-probability, field_scores, early_stop_reason = deduper.dedupe_weighted(
-    rec_a,
-    rec_b,
-    weights=WEIGHTS,
-    intercept=INTERCEPT,
-    return_details=True,
-)
+result = deduper.score_pair(rec_a, rec_b)
+print(result.probability, result.early_stop_reason)
+print({field: fr.score for field, fr in result.field_results.items()})
 ```
-
-Use detailed mode for diagnostics and error analysis. Use probability-only mode for lightweight production scoring.
 
 ## Gold-Standard Evaluation (Labeled Data)
 
@@ -169,7 +162,7 @@ In this example:
 1. Load labeled data (`include_gold_standard=True`).
 2. Build a dataset of candidate pairs using inbuilt blocking criteria
 3. Build validated cache.
-4. Score with `dedupe_weighted`.
+4. Score with `score_pair`.
 5. Compute pair-level metrics and record-level metrics.
 6. Pick threshold (default boundary starts at `> 0.85`).
 
@@ -184,11 +177,11 @@ Minimal example:
 
 ```python
 import pandas as pd
-from app.algorithm_development import record_level_metrics_for_threshold
-from app.candidate_selection import BLOCK_RULES, build_blocked_pairs
-from app.dedupe import Deduper, INTERCEPT, WEIGHTS
-from app.import_references import CsvLoadConfig, DEFAULT_COLUMNS, load_reference_csv
-from app.record_cache import build_record_cache
+from destiny_deduper.algorithm.candidate_selection import BLOCK_RULES, build_blocked_pairs
+from destiny_deduper.algorithm.import_references import CsvLoadConfig, DEFAULT_COLUMNS, load_reference_csv
+from destiny_deduper.algorithm.record_cache import build_record_cache
+from destiny_deduper.algorithm.record_resolution import record_level_metrics_for_threshold
+from destiny_deduper.dedupe import Deduper
 
 THRESHOLD = 0.85
 
@@ -226,22 +219,16 @@ for row in pairs_df.itertuples(index=False):
     if rec_a is None or rec_b is None:
         continue
 
-    prob, field_scores, early_stop_reason = deduper.dedupe_weighted(
-        rec_a,
-        rec_b,
-        weights=WEIGHTS,
-        intercept=INTERCEPT,
-        return_details=True, #return full details rather than just dupe/non-dupe output for more detailed evaluation
-    )
+    result = deduper.score_pair(rec_a, rec_b) # full details, for evaluation
 
     rows.append(
         {
             "id_a": row.id_a,
             "id_b": row.id_b,
             "is_dupe": row.is_dupe,
-            "prob": prob,
-            "early_stop": early_stop_reason,
-            **{f"score_{k}": v for k, v in field_scores.items()},
+            "prob": result.probability,
+            "early_stop": result.early_stop_reason,
+            **{f"score_{k}": fr.score for k, fr in result.field_results.items()},
         }
     )
 

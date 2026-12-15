@@ -208,3 +208,7 @@ __marimo__/
 misc
 desktop.ini
 .claude
+
+# reproduction inputs and outputs (not redistributable / generated)
+reproduction/data/
+reproduction/out/

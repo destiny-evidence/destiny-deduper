@@ -7,7 +7,10 @@ what each pair targets and how the expected values were produced.
 
 from destiny_deduper.dedupe import Deduper
 from destiny_deduper.early_stop import EARLY_STOP_RULES
-from destiny_deduper.pair_score_result import EarlyStopReason
+from destiny_deduper.pair_score_result import (
+    SCORER_V2_EARLY_STOP_REASONS,
+    EarlyStopReason,
+)
 
 # Neither is reachable: the first is a subset of doi_and_pages_mismatch, which
 # is checked before it, and no rule produces the second at all.
@@ -35,8 +38,10 @@ def test_scored_pair_matches_fixture(fixture_pair, fixture_papers):
 
 def test_fixture_set_covers_every_reachable_early_stop_reason(fixture_pairs):
     covered = {pair["expected_early_stop_reason"] for pair in fixture_pairs} - {""}
+    # The v2 scorer's reasons are covered in test_scorer_v2.py.
     reachable = {reason.value for reason in EarlyStopReason} - {
-        reason.value for reason in UNREACHABLE_EARLY_STOP_REASONS
+        reason.value
+        for reason in UNREACHABLE_EARLY_STOP_REASONS | SCORER_V2_EARLY_STOP_REASONS
     }
 
     assert covered == reachable

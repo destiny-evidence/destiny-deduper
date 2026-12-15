@@ -21,6 +21,24 @@ class EarlyStopReason(StrEnum):
     PARTIAL_RATIO_TOO_LOW = "partial_ratio_too_low"
     EXACT_TITLE_WITH_STRUCTURAL_CONFLICT = "exact_title_with_structural_conflict"
     TITLE_WITH_METADATA_MISMATCH = "title_with_metadata_mismatch"
+    # v2 scorer identifier rules
+    DOI_CONFLICT = "doi_conflict"
+    PMID_CONFLICT = "pmid_conflict"
+    PMCID_CONFLICT = "pmcid_conflict"
+    PREPRINT_VERSION = "preprint_version"
+    REPOSITORY_COPY = "repository_copy"
+
+
+# Reasons only the v2 scorer (`destiny_deduper.scorer_v2`) gives.
+SCORER_V2_EARLY_STOP_REASONS = frozenset(
+    {
+        EarlyStopReason.DOI_CONFLICT,
+        EarlyStopReason.PMID_CONFLICT,
+        EarlyStopReason.PMCID_CONFLICT,
+        EarlyStopReason.PREPRINT_VERSION,
+        EarlyStopReason.REPOSITORY_COPY,
+    }
+)
 
 
 class FieldStatus(StrEnum):
@@ -61,6 +79,10 @@ class FieldResult(BaseModel):
     normalised_value_a: str | None = None
     normalised_value_b: str | None = None
     score: float | None = None
+    level: str | None = Field(
+        default=None,
+        description="v2 scorer only: the comparison level; `score` is then its log2 weight.",
+    )
 
 
 class PairScoreResult(BaseModel):
@@ -74,6 +96,10 @@ class PairScoreResult(BaseModel):
     early_stop_reason: EarlyStopReason | None = None
     label: PairLabel
     unscorable_reason: str | None = None
+    match_weight: float | None = Field(
+        default=None,
+        description="v2 scorer only: log2 odds of a match, before conversion to a probability.",
+    )
 
 
 class LibraryInfo(BaseModel):
@@ -114,13 +140,27 @@ def get_library_info() -> LibraryInfo:
         "thresholds": settings.thresholds.model_dump(),
         "decision_threshold": settings.decision_threshold,
     }
+    decision_threshold = settings.decision_threshold
+    # Only a non-default scorer adds keys, so that the legacy configuration hash is unchanged.
+    if settings.scorer != "legacy":
+        from destiny_deduper.scorer_v2.model import load_parameters
+
+        parameters = load_parameters(settings.scorer_v2.parameters)
+        decision_threshold = parameters.thresholds.merge
+        scoring_config = {
+            "scorer": settings.scorer,
+            "scorer_v2": settings.scorer_v2.model_dump(),
+            "parameters": parameters.name,
+            "parameters_digest": parameters.digest,
+            "thresholds": parameters.thresholds.model_dump(),
+        }
 
     config_json = json.dumps(scoring_config, sort_keys=True)
     config_hash = hashlib.sha256(config_json.encode()).hexdigest()
 
     return LibraryInfo(
         package_version=pkg_version,
-        decision_threshold=settings.decision_threshold,
+        decision_threshold=decision_threshold,
         scoring_config=scoring_config,
         config_hash=config_hash,
     )
